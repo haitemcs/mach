@@ -1,6 +1,6 @@
+"""FastAPI inference service for the trained ForgeGuard model."""
 from functools import lru_cache
 from pathlib import Path
-
 import joblib
 import pandas as pd
 from fastapi import FastAPI, HTTPException
@@ -13,23 +13,49 @@ MODEL_PATH = ROOT / "artifacts" / "model.joblib"
 
 app = FastAPI(
     title="ForgeGuard API",
-    description="Machine-failure risk prediction benchmark.",
-    version="1.0.0",
+    description="Predictive-maintenance benchmark inference API. Not for safety-critical use.",
+    version="1.1.0",
 )
 
 
 @lru_cache(maxsize=1)
 def load_model():
     if not MODEL_PATH.exists():
-        raise FileNotFoundError(
-            "Model not found. Run 'python -m src.data' and 'python -m src.train' first."
-        )
-    return joblib.load(MODEL_PATH)
+        raise FileNotFoundError("Model is missing. Run: python -m src.data && python -m src.train")
+    artifact = joblib.load(MODEL_PATH)
+    required = {"pipeline", "threshold", "model_name", "model_version", "feature_columns"}
+    if not required.issubset(artifact):
+        raise RuntimeError("Model artifact is incomplete. Retrain the model.")
+    if artifact["feature_columns"] != FEATURE_COLUMNS:
+        raise RuntimeError("Model feature schema does not match this API version.")
+    return artifact
+
+
+@app.get("/")
+def root():
+    return {"name": "ForgeGuard", "docs": "/docs", "health": "/health"}
 
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "model_ready": MODEL_PATH.exists()}
+    """Liveness endpoint; does not load a potentially large model."""
+    return {"status": "ok"}
+
+
+@app.get("/ready")
+def readiness():
+    """Readiness endpoint; verifies the model can actually be loaded."""
+    try:
+        artifact = load_model()
+        return {
+            "status": "ready",
+            "model_name": artifact["model_name"],
+            "model_version": artifact["model_version"],
+        }
+    except FileNotFoundError as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
+    except Exception as error:
+        raise HTTPException(status_code=503, detail=f"Model unavailable: {error}") from error
 
 
 @app.post("/predict", response_model=FailurePrediction)
@@ -38,6 +64,8 @@ def predict(reading: MachineReading):
         artifact = load_model()
     except FileNotFoundError as error:
         raise HTTPException(status_code=503, detail=str(error)) from error
+    except Exception as error:
+        raise HTTPException(status_code=503, detail=f"Model unavailable: {error}") from error
 
     row = pd.DataFrame([{
         "Type": reading.machine_type,
@@ -52,9 +80,10 @@ def predict(reading: MachineReading):
     threshold = float(artifact["threshold"])
     prediction = int(probability >= threshold)
 
-    if probability >= 0.60:
+    # Risk labels are tied to the selected operating threshold, not arbitrary fixed bands.
+    if prediction:
         risk = "high"
-    elif probability >= 0.25:
+    elif probability >= threshold * 0.5:
         risk = "medium"
     else:
         risk = "low"
