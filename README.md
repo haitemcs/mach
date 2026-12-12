@@ -1,54 +1,85 @@
-# ForgeGuard — End-to-End Predictive Maintenance ML System
+# ForgeGuard — ML Engineering Project
 
 ![Python](https://img.shields.io/badge/Python-3.12-blue)
 ![FastAPI](https://img.shields.io/badge/API-FastAPI-009688)
 ![scikit--learn](https://img.shields.io/badge/ML-scikit--learn-orange)
-![Tests](https://img.shields.io/badge/tests-pytest-informational)
+![CI](https://github.com/haitemcs/mach/actions/workflows/ci.yml/badge.svg)
 
-ForgeGuard is a portfolio-grade machine-learning engineering project. It takes an imbalanced industrial sensor dataset through validation, feature preprocessing, model comparison, threshold selection, held-out evaluation, model packaging, API inference, and a small operator dashboard.
+ForgeGuard is an end-to-end predictive-maintenance ML system. It demonstrates data validation, leakage-aware training, model comparison, probability calibration, threshold selection, model packaging, online and batch inference, experiment tracking, and feature-drift analysis.
 
-> **Important:** UCI AI4I 2020 is a synthetic benchmark. ForgeGuard demonstrates engineering practices; it is not validated for real factories or safety-critical decisions.
+> **Dataset limitation:** UCI AI4I 2020 is a synthetic benchmark. This project demonstrates engineering methods; it is not validated for real factories or safety-critical decisions.
 
-## What this project demonstrates
-
-- Data ingestion and schema/quality validation
-- Leakage-aware feature selection and sklearn preprocessing pipelines
-- Imbalanced classification (logistic regression vs random forest)
-- Validation-based model selection and F2 threshold tuning
-- A strictly held-out test report (PR-AUC, ROC-AUC, precision, recall, F2, confusion matrix)
-- Versioned model artifact with dataset hash and environment metadata
-- FastAPI inference, request validation, health/readiness endpoints
-- Streamlit operator interface, Docker packaging, automated tests and CI
-
-## System flow
+## Architecture
 
 ```text
-UCI AI4I dataset
-      |
-      v
-validate schema + values ---> SHA-256 dataset fingerprint
-      |
-      v
-train / validation / test split (stratified, fixed seed)
-      |
-      +--> Logistic Regression ----+
-      |                            |
-      +--> Random Forest ----------+--> choose by validation PR-AUC
-                                           |
-                                  tune threshold by validation F2
-                                           |
-                                  evaluate once on held-out test
-                                           |
-                             model.joblib + metrics.json + feature_importance.csv
-                                           |
-                              FastAPI /predict ---- Streamlit dashboard
+UCI AI4I benchmark
+       |
+       v
+schema + range validation ---- dataset SHA-256
+       |
+       v
+stratified train / validation / test split
+       |
+       +---- Logistic Regression
+       |
+       +---- Random Forest
+                    |
+             validation PR-AUC
+                    |
+             select candidate
+                    |
+       sigmoid calibration (training split only)
+                    |
+       validation F2 threshold tuning
+                    |
+        one-time held-out test evaluation
+                    |
+      model.joblib + metrics.json + feature importance
+                    |
+           +--------+---------+
+           |                  |
+       FastAPI             MLflow
+    single/batch API    experiment history
+           |
+      Streamlit UI
+
+Training reference CSV ---- new sensor CSV
+                |                |
+                +--- PSI drift --+
+                         |
+                    drift report
 ```
 
-## Dataset and leakage controls
+## Engineering capabilities
 
-The project downloads dataset 601 from the [UCI Machine Learning Repository](https://archive.ics.uci.edu/dataset/601/ai4i). It contains 10,000 synthetic observations.
+### Data and model development
+- Explicit feature allowlist; failure-mode labels and identifiers are excluded.
+- Schema, null, type, and basic physical-range validation.
+- Train/validation/test split with a fixed random seed.
+- Logistic Regression and Random Forest model comparison using validation PR-AUC.
+- Sigmoid probability calibration fitted on training data only.
+- F2-based operating threshold selected on validation data.
+- Held-out test metrics: PR-AUC, ROC-AUC, Brier score, precision, recall, F2, accuracy, confusion matrix.
+- Dataset fingerprint, package versions, model version, split sizes and training duration recorded in the report.
 
-Features available to the model at prediction time:
+### Serving
+- FastAPI endpoints: liveness, readiness, single prediction and batch prediction.
+- Pydantic request validation and a maximum batch size of 500.
+- Model artifact schema checks and version metadata.
+- Streamlit operator dashboard.
+- Docker packaging.
+
+### MLOps and monitoring
+- GitHub Actions CI runs the test suite on pushes and pull requests.
+- Optional MLflow experiment tracking (local tracking store).
+- PSI-based feature drift report comparing a reference dataset with incoming data.
+- Model card and operations runbook document intended use, limitations and promotion requirements.
+
+## Dataset
+
+Download source: [UCI AI4I 2020 Predictive Maintenance Dataset](https://archive.ics.uci.edu/dataset/601/ai4i). It contains 10,000 synthetic observations.
+
+Model inputs:
 - Type
 - Air temperature [K]
 - Process temperature [K]
@@ -56,30 +87,16 @@ Features available to the model at prediction time:
 - Torque [Nm]
 - Tool wear [min]
 
-The target is `Machine failure`. IDs and failure-mode columns (`TWF`, `HDF`, `PWF`, `OSF`, `RNF`) are excluded because they reveal information unavailable at prediction time.
+Target: Machine failure. Failure-mode columns (TWF, HDF, PWF, OSF, RNF) and identifiers are not model inputs because they are unavailable or leak target information at prediction time.
 
 Citation: Matzka, S. (2020). AI4I 2020 Predictive Maintenance Dataset. UCI Machine Learning Repository. DOI: 10.24432/C5HS5C. Dataset license: CC BY 4.0.
 
-## Run locally (Windows PowerShell)
+## Local setup
 
-```powershell
+### Linux / macOS
+```bash
 git clone https://github.com/haitemcs/mach.git
 cd mach
-py -3.12 -m venv .venv
-.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-pip install -r requirements.txt
-python -m src.data
-python -m src.train
-pytest -q
-uvicorn app.main:app --reload
-```
-
-Open API docs at http://127.0.0.1:8000/docs. In another terminal run `streamlit run dashboard.py`.
-
-## Run locally (Linux/macOS)
-
-```bash
 python3.12 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
@@ -89,14 +106,62 @@ pytest -q
 uvicorn app.main:app --reload
 ```
 
-## API
+### Windows PowerShell
+```powershell
+git clone https://github.com/haitemcs/mach.git
+cd mach
+py -3.12 -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+python -m src.data
+python -m src.train
+pytest -q
+uvicorn app.main:app --reload
+```
 
-- `GET /` — service information
-- `GET /health` — liveness check
-- `GET /ready` — verifies the model artifact can be loaded
-- `POST /predict` — returns probability, selected threshold, decision, risk band and model version
+Open http://127.0.0.1:8000/docs for interactive API documentation. In a second terminal, run `streamlit run dashboard.py`.
 
-Example body:
+## Experiment tracking with MLflow
+
+MLflow is optional so the base API and tests remain lightweight.
+
+```bash
+pip install -r requirements-ml.txt
+python -m src.train --mlflow
+mlflow ui
+```
+
+Open http://127.0.0.1:5000 to inspect runs, parameters, metrics and model artifacts. Tracking uses a local MLflow store by default. Configure a remote tracking server only when you have one.
+
+## Feature drift monitoring
+
+Prepare a CSV of incoming sensor readings with the six model input columns. It does not need the target label.
+
+```bash
+python -m src.monitor \
+  --reference data/processed/ai4i_prepared.csv \
+  --current incoming_readings.csv \
+  --output artifacts/drift_report.json
+```
+
+PSI interpretation used by the report:
+- below 0.10: stable
+- 0.10 to below 0.25: moderate shift
+- 0.25 or higher: large shift
+
+These are screening thresholds, not universal laws. PSI measures feature-distribution change; it does not prove that model accuracy has fallen. Validate alerts against confirmed outcomes.
+
+## API endpoints
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | / | Service metadata |
+| GET | /health | Process liveness |
+| GET | /ready | Model readiness |
+| POST | /predict | Score one sensor reading |
+| POST | /predict/batch | Score 1–500 readings |
+
+Example request:
 
 ```json
 {
@@ -109,42 +174,44 @@ Example body:
 }
 ```
 
-The API validates ranges and basic physical consistency. Example values demonstrate the request shape only; they are not a real maintenance recommendation.
-
-## Evaluation
-
-Run `python -m src.train`. The report is saved to `artifacts/metrics.json`. PR-AUC is used for model selection because failures are rare. The decision threshold is selected on validation F2 to weight recall more heavily. The test set is held out until final evaluation.
-
-Do not quote performance numbers until you have run the pipeline and inspected the generated report. Do not treat synthetic benchmark performance as evidence of real-world reliability.
+The response includes probability, threshold, binary prediction, risk label and model version. Example values demonstrate the API contract, not a maintenance recommendation.
 
 ## Docker
 
-Train first so that `artifacts/model.joblib` exists, then:
+Train the model first so that `artifacts/model.joblib` exists locally. Then:
 
 ```bash
 docker build -t forgeguard .
 docker run --rm -p 8000:8000 forgeguard
 ```
 
-## Repository map
+## Repository layout
 
 ```text
-app/                 FastAPI service and Pydantic schemas
+app/                 FastAPI inference service and schemas
 src/data.py          Dataset download and validation
-src/train.py         Training, comparison, threshold tuning, evaluation
-tests/               API contract and data-safety tests
-docs/MODEL_CARD.md   Intended use, limitations and risk
-docs/OPERATIONS.md   Runbook, monitoring and deployment checklist
-artifacts/           Generated model and reports (not committed)
-data/                Downloaded/prepared data (not committed)
-dashboard.py         Streamlit client
-Dockerfile           Container image for the API
+src/train.py         Model comparison, calibration and evaluation
+src/monitor.py       PSI feature-drift report
+tests/               API, batch and drift tests
+docs/MODEL_CARD.md   Intended use and limitations
+docs/OPERATIONS.md   Training, serving, monitoring and deployment runbook
+artifacts/           Generated model and reports (local output)
+data/                Downloaded and prepared data (local output)
+dashboard.py         Streamlit dashboard
+requirements-ml.txt  Optional MLflow dependency
 ```
 
-## Production-readiness gaps (deliberately documented)
+## What is still required before a real industrial pilot?
 
-Before any real deployment: obtain permissioned site data, define prediction lead time, split by time and machine, calibrate probabilities, agree alert costs with maintenance specialists, monitor data/prediction drift and confirmed outcomes, secure the service, and run in shadow mode. This repository is a learning system, not an autonomous maintenance controller.
+1. Replace the synthetic benchmark with permissioned sensor histories from the target environment.
+2. Define the prediction horizon and how failure labels are generated.
+3. Validate chronologically and across held-out machines, not only with random splits.
+4. Agree on false-positive and false-negative costs with maintenance specialists.
+5. Validate calibration and thresholds against real operational outcomes.
+6. Add authentication, TLS, rate limits, secrets management and access controls.
+7. Monitor delayed labels, model performance, data quality and drift.
+8. Run in shadow mode and require human review before any operational action.
 
 ## License
 
-Project code: MIT. The dataset has its own CC BY 4.0 license and is fetched at runtime rather than redistributed.
+Project code: MIT. The dataset has its own CC BY 4.0 license and is downloaded at runtime.
