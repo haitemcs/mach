@@ -122,6 +122,21 @@ def main():
     }
 
     ARTIFACT_DIR.mkdir(parents=True, exist_ok=True)
+
+    # Save model-level feature importance to make the result easier to inspect.
+    estimator = model.named_steps["model"]
+    feature_names = model.named_steps["preprocessor"].get_feature_names_out()
+    if hasattr(estimator, "feature_importances_"):
+        importance_values = estimator.feature_importances_
+    else:
+        importance_values = np.abs(estimator.coef_[0])
+    importance = pd.DataFrame({
+        "feature": feature_names,
+        "importance": importance_values,
+    }).sort_values("importance", ascending=False)
+    importance.to_csv(ARTIFACT_DIR / "feature_importance.csv", index=False)
+    metrics["top_features"] = importance.head(10).to_dict(orient="records")
+
     joblib.dump({
         "pipeline": model,
         "threshold": threshold,
