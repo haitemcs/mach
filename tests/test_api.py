@@ -1,4 +1,5 @@
 from fastapi.testclient import TestClient
+import numpy as np
 import pytest
 
 from app.main import app, load_model
@@ -44,7 +45,7 @@ def test_prediction_response_contract(monkeypatch):
                 "Type", "Air temperature [K]", "Process temperature [K]",
                 "Rotational speed [rpm]", "Torque [Nm]", "Tool wear [min]",
             ]
-            return [[0.1, 0.8]]
+            return np.array([[0.1, 0.8]])
 
     monkeypatch.setattr("app.main.load_model", lambda: {
         "pipeline": FakePipeline(), "threshold": 0.4,
