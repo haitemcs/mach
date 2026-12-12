@@ -14,11 +14,11 @@ with st.form("reading"):
     left, right = st.columns(2)
     with left:
         air = st.number_input("Air temperature (K)", 250.0, 350.0, 300.0)
-        speed = st.number_input("Rotational speed (rpm)", 0, 10000, 1500)
+        speed = st.number_input("Rotational speed (rpm)", 1, 10000, 1500)
         wear = st.number_input("Tool wear (min)", 0, 500, 120)
     with right:
         process = st.number_input("Process temperature (K)", 250.0, 370.0, 310.0)
-        torque = st.number_input("Torque (Nm)", 0.0, 200.0, 40.0)
+        torque = st.number_input("Torque (Nm)", 0.1, 200.0, 40.0)
     submitted = st.form_submit_button("Estimate failure risk")
 
 if submitted:
