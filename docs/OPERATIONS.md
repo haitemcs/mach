@@ -4,46 +4,54 @@
 
 1. Create and activate the project virtual environment.
 2. Install `requirements.txt`.
-3. Run `python -m src.data` to fetch and validate the source dataset.
-4. Run `python -m src.train` to train, compare, tune and evaluate.
-5. Inspect `artifacts/metrics.json`; check the dataset hash, selected model, validation comparison and held-out test metrics.
-6. Run `pytest -q` before serving the model.
+3. Run `python -m src.data` to fetch and validate the benchmark.
+4. Run `python -m src.train` to compare models, calibrate the selected model, tune the threshold and evaluate the held-out test partition.
+5. Inspect `artifacts/metrics.json` and `artifacts/feature_importance.csv`.
+6. Run `pytest -q` before serving.
 
-Never manually edit the generated model file. Retrain from source code and data instead.
+The test partition must not be used for model selection, calibration, threshold tuning or feature engineering. Do not manually edit the generated model artifact.
 
-## 2. Serve and verify
+## 2. Experiment tracking
+
+Install optional tracking dependencies with `pip install -r requirements-ml.txt`. Then run `python -m src.train --mlflow` and start the local UI with `mlflow ui`.
+
+Each run records model identity, dataset hash, random seed, decision threshold, validation model-comparison scores, held-out test metrics and report artifacts. The default tracking store is local. Do not put credentials or sensitive production data in run parameters or tags.
+
+## 3. Serve and verify
 
 Start with `uvicorn app.main:app --host 0.0.0.0 --port 8000`.
 
 - `GET /health` checks that the process is alive.
 - `GET /ready` checks that a compatible model artifact loads.
-- `POST /predict` validates a reading and returns a prediction.
+- `POST /predict` scores one reading.
+- `POST /predict/batch` scores 1–500 readings in one request.
 
-The model is loaded once per API process. Restart the process after replacing the artifact.
+The model is cached once per API process. Restart the process after replacing the artifact. Pin compatible Python and scikit-learn versions when promoting artifacts.
 
-## 3. Monitoring plan for a real pilot
+## 4. Feature drift monitoring
 
-The current demo does not collect or persist production telemetry. A real pilot should add:
-- Request count, latency, errors and model version.
+Run `python -m src.monitor --reference data/processed/ai4i_prepared.csv --current incoming.csv`.
+
+The report uses Population Stability Index (PSI) per feature. Values below 0.10 are labelled stable, 0.10–0.25 moderate shift, and 0.25 or higher large shift. Treat these as screening thresholds only. PSI does not measure prediction quality or prove model degradation.
+
+A real deployment should additionally monitor:
+- Request volume, latency, error rate and model version.
+- Missing, invalid and out-of-range sensor values.
 - Feature distributions by machine and time window.
-- Missing/out-of-range sensor values and schema changes.
-- Prediction rate and alert rate by machine.
+- Prediction and alert rates by machine.
 - Confirmed failure outcomes and delayed-label performance.
-- Precision/recall and calibration once ground truth is available.
+- Precision, recall, calibration and operational cost when labels arrive.
 
-Do not log sensitive operational data without authorization. Avoid logging raw payloads by default.
+Do not log sensitive operational payloads without authorization.
 
-## 4. Drift and retraining
+## 5. Deployment and promotion checklist
 
-Compare current feature distributions with the training reference on a regular schedule. Investigate sensor replacement, maintenance changes, firmware changes and machine population changes before retraining. Retraining should require a new evaluation report and an explicit model promotion decision; never automatically promote a model just because a scheduled job completed.
-
-## 5. Deployment checklist
-
-- [ ] Replace synthetic benchmark with permissioned site data.
+- [ ] Replace synthetic benchmark data with permissioned site data.
 - [ ] Define prediction horizon and label-generation process.
 - [ ] Evaluate chronological and machine-held-out splits.
-- [ ] Calibrate probabilities and choose alert thresholds with domain experts.
-- [ ] Add authentication, rate limits, TLS and secret management.
-- [ ] Add structured metrics and monitoring.
+- [ ] Validate calibration and choose thresholds with domain experts.
+- [ ] Add authentication, TLS, rate limits and secret management.
+- [ ] Add persistent metrics and monitoring.
 - [ ] Run shadow mode and review false positives/false negatives.
-- [ ] Document rollback to the previous model artifact.
+- [ ] Require human approval before operational action.
+- [ ] Keep a rollback path to the previous model artifact.
