@@ -1,0 +1,31 @@
+name: Train and evaluate ForgeGuard
+
+on:
+  workflow_dispatch:
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+      - run: python -m pip install --upgrade pip
+      - run: pip install -r requirements.txt
+      - name: Download and validate benchmark data
+        run: python -m src.data
+      - name: Train and evaluate models
+        run: python -m src.train
+      - name: Run tests
+        run: pytest -q
+      - name: Save experiment outputs
+        uses: actions/upload-artifact@v4
+        with:
+          name: forgeguard-training-report
+          path: |
+            artifacts/metrics.json
+            artifacts/feature_importance.csv
+          if-no-files-found: error
+          retention-days: 30
